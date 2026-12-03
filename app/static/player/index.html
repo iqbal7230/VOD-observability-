@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VOX OTT - Playback QoE Video Player</title>
+  <!-- Load local hls.js first, fallback to CDN -->
+  <script src="/static/player/hls.min.js"></script>
+  <script>
+    if (typeof Hls === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"><\/script>');
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: #151c2c;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --border: #222f46;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px 16px;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      background-color: rgba(37, 99, 235, 0.2);
+      color: #60a5fa;
+      border: 1px solid rgba(37, 99, 235, 0.4);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .stream-info {
+      font-size: 12px;
+      color: var(--text-muted);
+      word-break: break-all;
+      margin-top: 4px;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn-grafana {
+      background-color: #ff9900;
+      color: #000;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 6px;
+      text-decoration: none;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    }
+
+    .btn-metrics {
+      color: #38bdf8;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border: 1px solid #38bdf8;
+      border-radius: 6px;
+    }
+
+    .player-card {
+      background-color: var(--card-bg);
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      margin-bottom: 24px;
+    }
+
+    .video-container {
+      position: relative;
+      background-color: #000;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: pointer;
+    }
+
+    /* Big Play Overlay (when browser autoplay is blocked) */
+    .play-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      z-index: 20;
+      transition: opacity 0.2s;
+    }
+
+    .play-overlay.hidden {
+      display: none;
+    }
+
+    .play-overlay-btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background-color: var(--accent);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      box-shadow: 0 0 30px rgba(37, 99, 235, 0.6);
+      transition: transform 0.2s, background 0.2s;
+    }
+
+    .play-overlay:hover .play-overlay-btn {
+      transform: scale(1.1);
+      background-color: var(--accent-hover);
+    }
+
+    .play-overlay-btn svg {
+      width: 32px;
+      height: 32px;
+      fill: #fff;
+      margin-left: 4px;
+    }
+
+    .play-overlay-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: 0.05em;
+    }
+
+    /* HUD overlay */
+    .hud-overlay {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      background-color: rgba(11, 15, 25, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 12px;
+      min-width: 260px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-title {
+      font-weight: 700;
+      color: #38bdf8;
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+    }
+
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .hud-label { color: var(--text-muted); }
+    .hud-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .controls-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 20px;
+      background-color: #111827;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .controls-left, .controls-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    button {
+      background-color: var(--accent);
+      color: white;
+      border: none;
+      padding: 7px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover { background-color: var(--accent-hover); }
+
+    .btn-secondary {
+      background-color: #1f293d;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background-color: #27354f; }
+
+    .btn-unmute {
+      background-color: #10b981;
+    }
+    .btn-unmute:hover { background-color: #059669; }
+
+    select {
+      background-color: #0b0f19;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    /* QoE Diagnostic Panels */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .metric-box {
+      background-color: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .metric-box h3 {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 8px;
+    }
+
+    .metric-value {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .metric-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Live Event Log Terminal */
+    .log-card {
+      background-color: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 24px;
+    }
+
+    .log-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .log-content {
+      background-color: #070b14;
+      border: 1px solid #1a2333;
+      border-radius: 6px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      color: #94a3b8;
+      max-height: 180px;
+      overflow-y: auto;
+      line-height: 1.6;
+    }
+
+    .log-entry { margin-bottom: 3px; }
+    .log-entry.info { color: #60a5fa; }
+    .log-entry.success { color: #34d399; }
+    .log-entry.warn { color: #fbbf24; }
+    .log-entry.error { color: #f87171; }
+
+    .links-bar {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 16px;
+      font-size: 13px;
+      flex-wrap: wrap;
+    }
+
+    .links-bar a {
+      color: #60a5fa;
+      text-decoration: none;
+    }
+
+    .links-bar a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>VOX OTT Playback QoE Player <span class="badge">Live Stream</span></h1>
+        <div class="stream-info" id="streamUrlDisplay">https://d1a59p5cukiywj.cloudfront.net/vox-ott/content/v_31blad30/a.m3u8</div>
+      </div>
+      <div class="top-actions">
+        <a href="http://localhost:3000" target="_blank" class="btn-grafana">Open Grafana</a>
+        <a href="/metrics" target="_blank" class="btn-metrics">/metrics</a>
+      </div>
+    </header>
+
+    <div class="player-card">
+      <div class="video-container">
+        <!-- muted by default ensures browser autoplay compatibility -->
+        <video id="videoElement" playsinline controls muted></video>
+
+        <!-- Click to Play Overlay (unlocks browser audio) -->
+        <div class="play-overlay" id="playOverlay">
+          <div class="play-overlay-btn">
+            <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          </div>
+          <div class="play-overlay-text">CLICK TO PLAY WITH SOUND</div>
+        </div>
+
+        <div class="hud-overlay" id="hudOverlay">
+          <div class="hud-title">
+            <span>LIVE QoE HUD</span>
+            <span id="hudSessionId" style="font-size: 10px; color: var(--text-muted);">---</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Startup (TTFF):</span>
+            <span class="hud-val" id="hudTtff">Waiting...</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Rendition:</span>
+            <span class="hud-val" id="hudRendition">Auto</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Bitrate:</span>
+            <span class="hud-val" id="hudBitrate">Auto</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Rebuffer Ratio:</span>
+            <span class="hud-val" id="hudRebufRatio" style="color: var(--success);">0.00%</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">Stalls / Duration:</span>
+            <span class="hud-val" id="hudStalls">0 (0.0s)</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">State:</span>
+            <span class="hud-val" id="hudState" style="color: var(--warning);">Initializing...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-bar">
+        <div class="controls-left">
+          <button id="btnPlayPause">Play</button>
+          <button id="btnUnmute" class="btn-unmute">Unmute</button>
+          <label style="font-size: 13px; color: var(--text-muted); display: flex; align-items: center; gap: 6px;">
+            ABR Rendition:
+            <select id="selectRendition">
+              <option value="-1">Auto (ABR)</option>
+            </select>
+          </label>
+        </div>
+        <div class="controls-right">
+          <button class="btn-secondary" id="btnToggleHud">Toggle HUD</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live QoE KPI Cards -->
+    <div class="metrics-grid">
+      <div class="metric-box">
+        <h3>Startup Latency (TTFF)</h3>
+        <div class="metric-value" id="cardTtff">--</div>
+        <div class="metric-sub" id="cardTtffSub">Time to first frame</div>
+      </div>
+      <div class="metric-box">
+        <h3>Rebuffering Ratio</h3>
+        <div class="metric-value" id="cardRebufRatio">0.00%</div>
+        <div class="metric-sub" id="cardRebufCount">0 stalls encountered</div>
+      </div>
+      <div class="metric-box">
+        <h3>Active Bitrate</h3>
+        <div class="metric-value" id="cardBitrate">--</div>
+        <div class="metric-sub" id="cardResolution">Rendition: Auto</div>
+      </div>
+      <div class="metric-box">
+        <h3>Watch Duration</h3>
+        <div class="metric-value" id="cardWatchTime">0.0s</div>
+        <div class="metric-sub" id="cardCompletion">Completion: 0%</div>
+      </div>
+    </div>
+
+    <!-- Live Diagnostics Log Terminal -->
+    <div class="log-card">
+      <div class="log-title">
+        <span>Real-time Player Diagnostics Log</span>
+        <span style="font-size: 11px; color: var(--text-muted);">hls.js &amp; QoE telemetry events</span>
+      </div>
+      <div class="log-content" id="logContent">
+        <div class="log-entry info">[System] Initializing player engine...</div>
+      </div>
+    </div>
+
+    <div class="links-bar">
+      <span style="color: var(--text-muted);">Grafana Dashboards:</span>
+      <a href="http://localhost:3000/d/qoe-playback-overview" target="_blank">1. Playback Overview</a>
+      <a href="http://localhost:3000/d/qoe-startup-buffering" target="_blank">2. Startup &amp; Buffering</a>
+      <a href="http://localhost:3000/d/qoe-playback-errors" target="_blank">3. Playback Errors</a>
+      <a href="http://localhost:3000/d/qoe-bitrate-quality" target="_blank">4. Bitrate &amp; Quality</a>
+      <a href="http://localhost:3000/d/qoe-viewer-engagement" target="_blank">5. Viewer Engagement</a>
+      <a href="http://localhost:3000/d/qoe-device-browser" target="_blank">6. Device &amp; Browser</a>
+      <a href="http://localhost:3000/d/multi-server-health" target="_blank" style="color: #4ade80; border-color: rgba(74, 222, 128, 0.4);">7. Multi-Server Health (UP/DOWN, RAM &amp; Disk)</a>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+      const STREAM_URL = "https://d1a59p5cukiywj.cloudfront.net/vox-ott/content/v_31blad30/a.m3u8";
+      const STREAM_ID = "vox-ott";
+      const API_BASE = "/api/v1/qoe";
+
+      const video = document.getElementById('videoElement');
+      const playOverlay = document.getElementById('playOverlay');
+      const hudOverlay = document.getElementById('hudOverlay');
+      const hudSessionId = document.getElementById('hudSessionId');
+      const hudTtff = document.getElementById('hudTtff');
+      const hudRendition = document.getElementById('hudRendition');
+      const hudBitrate = document.getElementById('hudBitrate');
+      const hudRebufRatio = document.getElementById('hudRebufRatio');
+      const hudStalls = document.getElementById('hudStalls');
+      const hudState = document.getElementById('hudState');
+
+      const cardTtff = document.getElementById('cardTtff');
+      const cardRebufRatio = document.getElementById('cardRebufRatio');
+      const cardRebufCount = document.getElementById('cardRebufCount');
+      const cardBitrate = document.getElementById('cardBitrate');
+      const cardResolution = document.getElementById('cardResolution');
+      const cardWatchTime = document.getElementById('cardWatchTime');
+      const cardCompletion = document.getElementById('cardCompletion');
+
+      const btnPlayPause = document.getElementById('btnPlayPause');
+      const btnUnmute = document.getElementById('btnUnmute');
+      const selectRendition = document.getElementById('selectRendition');
+      const btnToggleHud = document.getElementById('btnToggleHud');
+      const logContent = document.getElementById('logContent');
+
+      function appendLog(msg, type = 'info') {
+        const entry = document.createElement('div');
+        entry.className = `log-entry ${type}`;
+        const time = new Date().toTimeString().split(' ')[0];
+        entry.textContent = `[${time}] ${msg}`;
+        logContent.appendChild(entry);
+        logContent.scrollTop = logContent.scrollHeight;
+      }
+
+      function generateUUID() {
+        if (crypto.randomUUID) return crypto.randomUUID();
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+          const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+          return v.toString(16);
+        });
+      }
+
+      function detectDevice() {
+        const ua = navigator.userAgent;
+        if (/smart-tv|googletv|appletv|hbbtv|pov_tv|netcast.tv/i.test(ua)) return 'tv';
+        if (/tablet|ipad/i.test(ua)) return 'tablet';
+        if (/mobile|iphone|android(?!.*tablet)/i.test(ua)) return 'mobile';
+        return 'desktop';
+      }
+
+      function detectBrowser() {
+        const ua = navigator.userAgent;
+        if (/edg/i.test(ua)) return 'Edge';
+        if (/chrome|crios/i.test(ua)) return 'Chrome';
+        if (/firefox|fxios/i.test(ua)) return 'Firefox';
+        if (/safari/i.test(ua)) return 'Safari';
+        return 'Other';
+      }
+
+      function detectNetwork() {
+        const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        return conn && conn.effectiveType ? conn.effectiveType : 'wifi';
+      }
+
+      const sessionId = generateUUID();
+      hudSessionId.textContent = sessionId.substring(0, 8) + '...';
+
+      const deviceType = detectDevice();
+      const browser = detectBrowser();
+      const networkType = detectNetwork();
+
+      appendLog(`Device detected: ${deviceType} (${browser}, ${networkType})`);
+      appendLog(`Generated Session ID: ${sessionId}`);
+
+      // State tracking
+      let playRequestedTime = null;
+      let startupDuration = null;
+      let hasFirstFrame = false;
+      let isBuffering = false;
+      let bufferStartTime = null;
+      let totalBufferingDuration = 0;
+      let bufferingCount = 0;
+      let totalWatchTime = 0;
+      let lastWatchTick = null;
+      let currentBitrate = null;
+      let currentResolution = null;
+      let hasCompleted = false;
+      let fatalError = false;
+      let hlsInstance = null;
+
+      // Ingest helper
+      async function sendBeacon(url, data) {
+        try {
+          const payload = JSON.stringify(data);
+          if (navigator.sendBeacon && url.includes('/session/end')) {
+            navigator.sendBeacon(url, payload);
+          } else {
+            await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: payload,
+            });
+          }
+        } catch (err) {
+          console.debug('QoE telemetry send failed:', err);
+        }
+      }
+
+      async function sendEvent(eventType, extra = {}) {
+        appendLog(`[QoE Event] ${eventType} ${extra.duration ? '(' + extra.duration.toFixed(2) + 's)' : ''}`, 'info');
+        await sendBeacon(`${API_BASE}/events`, {
+          session_id: sessionId,
+          stream_id: STREAM_ID,
+          event_type: eventType,
+          playhead_time: video.currentTime || 0,
+          device_type: deviceType,
+          browser: browser,
+          network_type: networkType,
+          ...extra,
+        });
+      }
+
+      // 1. Session start beacon
+      sendBeacon(`${API_BASE}/session/start`, {
+        session_id: sessionId,
+        stream_id: STREAM_ID,
+        device_type: deviceType,
+        browser: browser,
+        network_type: networkType,
+        player_name: 'hls.js',
+        user_agent: navigator.userAgent,
+      });
+
+      // 2. Heartbeat loop (every 10 seconds)
+      setInterval(() => {
+        if (!hasFirstFrame && !playRequestedTime) return;
+
+        const totalPlayed = totalWatchTime;
+        const totalBuf = totalBufferingDuration;
+        const ratio = (totalPlayed + totalBuf > 0) ? (totalBuf / (totalPlayed + totalBuf)) : 0;
+
+        sendBeacon(`${API_BASE}/heartbeat`, {
+          session_id: sessionId,
+          stream_id: STREAM_ID,
+          playhead_time: video.currentTime || 0,
+          watch_time: totalPlayed,
+          buffering_duration: totalBuf,
+          buffering_count: bufferingCount,
+          rebuffering_ratio: ratio,
+          current_bitrate: currentBitrate,
+          current_resolution: currentResolution,
+          device_type: deviceType,
+          browser: browser,
+          network_type: networkType,
+        });
+
+        // Update UI
+        cardRebufRatio.textContent = (ratio * 100).toFixed(2) + '%';
+        hudRebufRatio.textContent = (ratio * 100).toFixed(2) + '%';
+        hudRebufRatio.style.color = ratio > 0.05 ? 'var(--danger)' : 'var(--success)';
+      }, 10000);
+
+      // Playback tracking
+      video.addEventListener('play', () => {
+        btnPlayPause.textContent = 'Pause';
+        playOverlay.classList.add('hidden');
+
+        if (!hasFirstFrame && !playRequestedTime) {
+          playRequestedTime = performance.now();
+          hudState.textContent = 'Starting...';
+          hudState.style.color = 'var(--warning)';
+          appendLog('[Player] Play requested. Waiting for first frame (TTFF)...');
+
+          // 15-second startup timeout guard
+          setTimeout(() => {
+            if (!hasFirstFrame && !fatalError) {
+              sendEvent('startup_failure', { duration: 15.0 });
+              hudState.textContent = 'Startup Timeout (>15s)';
+              hudState.style.color = 'var(--danger)';
+              appendLog('[Warning] Startup watchdog timeout: First frame took >15s', 'warn');
+            }
+          }, 15000);
+        }
+      });
+
+      video.addEventListener('playing', () => {
+        hudState.textContent = 'Playing';
+        hudState.style.color = 'var(--success)';
+        lastWatchTick = performance.now();
+        playOverlay.classList.add('hidden');
+
+        // Check if this is Time to First Frame (TTFF)
+        if (!hasFirstFrame && playRequestedTime) {
+          hasFirstFrame = true;
+          startupDuration = (performance.now() - playRequestedTime) / 1000;
+          hudTtff.textContent = startupDuration.toFixed(3) + 's';
+          cardTtff.textContent = startupDuration.toFixed(3) + 's';
+          cardTtffSub.textContent = `Device: ${deviceType} (${browser})`;
+          sendEvent('startup', { duration: startupDuration });
+          appendLog(`[Success] First frame rendered! TTFF: ${startupDuration.toFixed(3)}s`, 'success');
+        }
+
+        // Conclude buffering if active
+        if (isBuffering && bufferStartTime) {
+          const stallDur = (performance.now() - bufferStartTime) / 1000;
+          totalBufferingDuration += stallDur;
+          bufferingCount += 1;
+          isBuffering = false;
+          bufferStartTime = null;
+
+          hudStalls.textContent = `${bufferingCount} (${totalBufferingDuration.toFixed(1)}s)`;
+          cardRebufCount.textContent = `${bufferingCount} stalls encountered`;
+          sendEvent('buffer_end', { duration: stallDur });
+          appendLog(`[Buffer] Stall recovered after ${stallDur.toFixed(2)}s`, 'info');
+        }
+      });
+
+      video.addEventListener('waiting', () => {
+        if (!hasFirstFrame) return; // Don't count initial load as rebuffering stall
+        isBuffering = true;
+        bufferStartTime = performance.now();
+        hudState.textContent = 'Buffering...';
+        hudState.style.color = 'var(--warning)';
+        sendEvent('buffer_start');
+        appendLog('[Buffer] Stalled/Buffering...', 'warn');
+      });
+
+      video.addEventListener('pause', () => {
+        if (!video.ended) {
+          btnPlayPause.textContent = 'Play';
+          hudState.textContent = 'Paused';
+          hudState.style.color = 'var(--text-muted)';
+        }
+      });
+
+      video.addEventListener('timeupdate', () => {
+        if (!video.paused && !video.seeking && lastWatchTick) {
+          const now = performance.now();
+          const elapsed = (now - lastWatchTick) / 1000;
+          if (elapsed > 0 && elapsed < 5) {
+            totalWatchTime += elapsed;
+          }
+          lastWatchTick = now;
+        }
+
+        cardWatchTime.textContent = totalWatchTime.toFixed(1) + 's';
+
+        if (video.duration && video.duration > 0) {
+          const pct = Math.min(100, (video.currentTime / video.duration) * 100);
+          cardCompletion.textContent = `Completion: ${pct.toFixed(1)}%`;
+          if (pct >= 98 && !hasCompleted) {
+            hasCompleted = true;
+            sendEvent('completion');
+            hudState.textContent = 'Completed';
+            hudState.style.color = 'var(--success)';
+            appendLog('[QoE] Video 98% completed!', 'success');
+          }
+        }
+      });
+
+      video.addEventListener('ended', () => {
+        btnPlayPause.textContent = 'Play';
+        hudState.textContent = 'Completed';
+        hudState.style.color = 'var(--success)';
+        appendLog('[Player] Playback ended.', 'success');
+      });
+
+      video.addEventListener('error', () => {
+        fatalError = true;
+        hudState.textContent = 'HTML5 Media Error';
+        hudState.style.color = 'var(--danger)';
+        const msg = video.error ? video.error.message : 'HTML5 video element error';
+        appendLog(`[Error] HTML5 video error: ${msg}`, 'error');
+        sendEvent('error', {
+          error_type: 'mediaError',
+          error_message: msg,
+          fatal: true,
+        });
+      });
+
+      // Window unload - session end beacon
+      window.addEventListener('beforeunload', () => {
+        const reason = hasCompleted ? 'completed' : fatalError ? 'error' : 'user_closed';
+        const completionPct = video.duration ? Math.min(100, (video.currentTime / video.duration) * 100) : 0;
+        sendBeacon(`${API_BASE}/session/end`, {
+          session_id: sessionId,
+          stream_id: STREAM_ID,
+          reason: reason,
+          total_watch_time: totalWatchTime,
+          total_buffering_time: totalBufferingDuration,
+          completion_percentage: completionPct,
+        });
+      });
+
+      // Controls setup
+      function startPlay() {
+        video.muted = false; // Unmute on user gesture
+        btnUnmute.textContent = 'Mute';
+        btnUnmute.className = 'btn-secondary';
+        video.play().then(() => {
+          playOverlay.classList.add('hidden');
+        }).catch(err => {
+          appendLog(`[Play Error] ${err.message}`, 'error');
+        });
+      }
+
+      playOverlay.addEventListener('click', startPlay);
+
+      btnPlayPause.addEventListener('click', () => {
+        if (video.paused) {
+          startPlay();
+        } else {
+          video.pause();
+        }
+      });
+
+      btnUnmute.addEventListener('click', () => {
+        video.muted = !video.muted;
+        btnUnmute.textContent = video.muted ? 'Unmute' : 'Mute';
+        btnUnmute.className = video.muted ? 'btn-unmute' : 'btn-secondary';
+        appendLog(`[Audio] Audio ${video.muted ? 'Muted' : 'Unmuted'}`);
+      });
+
+      btnToggleHud.addEventListener('click', () => {
+        hudOverlay.style.display = (hudOverlay.style.display === 'none') ? 'block' : 'none';
+      });
+
+      selectRendition.addEventListener('change', (e) => {
+        const lvl = parseInt(e.target.value, 10);
+        if (hlsInstance) {
+          hlsInstance.currentLevel = lvl;
+          appendLog(`[ABR] Manual Rendition set to Level ${lvl}`);
+        }
+      });
+
+      // Check Hls availability
+      if (typeof Hls === 'undefined') {
+        appendLog('[Error] hls.js library failed to load!', 'error');
+        hudState.textContent = 'Hls.js Not Found';
+        hudState.style.color = 'var(--danger)';
+        return;
+      }
+
+      appendLog(`[HLS Engine] hls.js v${Hls.version} loaded. Initializing stream pipeline...`);
+
+      // HLS initialization with full demuxed stream support
+      if (Hls.isSupported()) {
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          backBufferLength: 90,
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+          nudgeOffset: 0.1,
+          nudgeMaxRetry: 5,
+          progressive: true,
+        });
+        hlsInstance = hls;
+
+        hls.loadSource(STREAM_URL);
+        hls.attachMedia(video);
+
+        hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
+          appendLog(`[HLS] Manifest loaded successfully! Found ${data.levels.length} renditions`, 'success');
+          data.levels.forEach((lvl, idx) => {
+            const opt = document.createElement('option');
+            opt.value = idx;
+            opt.textContent = `${lvl.height || 'audio'}p (${Math.round(lvl.bitrate / 1000)} kbps)`;
+            selectRendition.appendChild(opt);
+          });
+
+          // Attempt autoplay (muted enables instant browser autoplay)
+          video.play().then(() => {
+            appendLog('[HLS] Autoplay started (muted for browser compliance). Click "Unmute" for audio.');
+          }).catch(err => {
+            appendLog(`[HLS] Autoplay requires user gesture: click "Click to Play" overlay.`, 'info');
+            playOverlay.classList.remove('hidden');
+          });
+        });
+
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (event, data) => {
+          appendLog(`[HLS] Audio tracks updated: ${data.audioTracks.length} track(s) found.`);
+        });
+
+        hls.on(Hls.Events.LEVEL_SWITCHED, (event, data) => {
+          const lvl = hls.levels[data.level];
+          if (lvl) {
+            const prevBitrate = currentBitrate || lvl.bitrate;
+            const dir = lvl.bitrate >= prevBitrate ? 'up' : 'down';
+            currentBitrate = lvl.bitrate;
+            currentResolution = lvl.height ? `${lvl.height}p` : 'auto';
+
+            hudRendition.textContent = currentResolution;
+            const mbps = (lvl.bitrate / 1000000).toFixed(2);
+            hudBitrate.textContent = `${mbps} Mbps`;
+            cardBitrate.textContent = `${mbps} Mbps`;
+            cardResolution.textContent = `Rendition: ${currentResolution}`;
+
+            appendLog(`[ABR Switch] Switched ${dir} to ${currentResolution} (${mbps} Mbps)`);
+
+            sendEvent('quality_change', {
+              bitrate: lvl.bitrate,
+              resolution: currentResolution,
+              direction: dir,
+            });
+          }
+        });
+
+        // Comprehensive HLS Error Recovery
+        hls.on(Hls.Events.ERROR, (event, data) => {
+          appendLog(`[HLS Error] Type: ${data.type}, Details: ${data.details}, Fatal: ${data.fatal}`, data.fatal ? 'error' : 'warn');
+
+          if (data.fatal) {
+            switch (data.type) {
+              case Hls.ErrorTypes.NETWORK_ERROR:
+                appendLog('[Recovery] Fatal network error: attempting hls.startLoad()...', 'warn');
+                hls.startLoad();
+                break;
+              case Hls.ErrorTypes.MEDIA_ERROR:
+                appendLog('[Recovery] Fatal media error: attempting hls.recoverMediaError()...', 'warn');
+                hls.recoverMediaError();
+                break;
+              default:
+                fatalError = true;
+                appendLog(`[Fatal] Unrecoverable HLS error: ${data.details}`, 'error');
+                hudState.textContent = 'Fatal Error';
+                hudState.style.color = 'var(--danger)';
+                hls.destroy();
+                sendEvent('error', {
+                  error_type: data.type,
+                  error_message: data.details,
+                  fatal: true,
+                });
+                break;
+            }
+          } else {
+            sendEvent('error', {
+              error_type: data.type,
+              error_message: data.details,
+              fatal: false,
+            });
+          }
+        });
+
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        // Native Safari HLS
+        appendLog('[HLS] Browser supports native HLS (Safari mode).');
+        video.src = STREAM_URL;
+        video.play().catch(() => {
+          playOverlay.classList.remove('hidden');
+        });
+      } else {
+        appendLog('[Error] Your browser does not support HLS / MediaSource Extensions.', 'error');
+        hudState.textContent = 'HLS Not Supported';
+        hudState.style.color = 'var(--danger)';
+      }
+    })();
+  </script>
+</body>
+</html>

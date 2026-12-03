@@ -1,0 +1,158 @@
+services:
+  # ---- Server 1 (Primary - Port 8000) ----
+  api-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: server-8000
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - STREAMS_CONFIG_PATH=/app/config/streams.yaml
+      - SERVER_ID=server-1
+      - SERVER_NAME=OTT Server 1 (Primary)
+      - SERVER_PORT=8000
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ./config:/app/config:ro
+      - ./app:/app/app:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      observability:
+        aliases:
+          - api
+          - api-1
+          - server-8000
+
+  # ---- Server 2 (Edge A - Port 8001) ----
+  api-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: server-8001
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    environment:
+      - STREAMS_CONFIG_PATH=/app/config/streams.yaml
+      - SERVER_ID=server-2
+      - SERVER_NAME=OTT Server 2 (Edge A)
+      - SERVER_PORT=8001
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ./config:/app/config:ro
+      - ./app:/app/app:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      observability:
+        aliases:
+          - api-2
+          - server-8001
+
+  # ---- Server 3 (Edge B - Port 8002) ----
+  api-3:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: server-8002
+    restart: unless-stopped
+    ports:
+      - "8002:8000"
+    environment:
+      - STREAMS_CONFIG_PATH=/app/config/streams.yaml
+      - SERVER_ID=server-3
+      - SERVER_NAME=OTT Server 3 (Edge B)
+      - SERVER_PORT=8002
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ./config:/app/config:ro
+      - ./app:/app/app:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      observability:
+        aliases:
+          - api-3
+          - server-8002
+
+  # ---- Prometheus ----
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}'
+      - '--web.enable-lifecycle'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - observability
+    depends_on:
+      api-1:
+        condition: service_healthy
+
+  # ---- Grafana ----
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin123}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/01_playback_overview.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - observability
+    depends_on:
+      prometheus:
+        condition: service_healthy
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  observability:
+    driver: bridge

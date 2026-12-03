@@ -1,0 +1,19 @@
+# HLS VOD Stream Configuration
+# Each entry defines an HLS M3U8 stream to be monitored.
+# Changes take effect when the application starts or is restarted.
+
+streams:
+  - stream_id: vox-ott
+    name: VOX OTT VOD Stream
+    url: "https://d1a59p5cukiywj.cloudfront.net/vox-ott/content/v_31blad30/a.m3u8"
+    enabled: true
+    check_interval: 60
+    segment_sample_count: 3
+
+  # - stream_id: sample-stream-002
+  #   name: Secondary VOD Stream (Backup)
+  #   url: "https://d1a59p5cukiywj.cloudfront.net/vox-ott/content/v_31blad30/a.m3u8"
+  #   enabled: false
+  #   check_interval: 120
+  #   segment_sample_count: 5
+

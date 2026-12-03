@@ -1,0 +1,111 @@
+groups:
+  - name: qoe_playback_alerts
+    interval: 30s
+    rules:
+
+      # 1. P95 Startup Latency (TTFF) too high
+      - alert: QoEHighStartupLatency
+        expr: >
+          histogram_quantile(0.95,
+            sum(rate(qoe_startup_duration_seconds_bucket[5m])) by (le, stream_id)
+          ) > 3.0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High startup latency (P95 > 3.0s) for stream {{ $labels.stream_id }}"
+          description: "95% of viewers are experiencing TTFF exceeding 3.0 seconds on stream {{ $labels.stream_id }}."
+
+      # 2. Elevated Playback Startup Failure Rate (> 5%)
+      - alert: QoEElevatedStartupFailures
+        expr: >
+          (
+            sum(rate(qoe_startup_attempts_total{status="failure"}[5m])) by (stream_id)
+            /
+            sum(rate(qoe_startup_attempts_total[5m])) by (stream_id)
+          ) * 100 > 5.0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Elevated startup failure rate (> 5%) on stream {{ $labels.stream_id }}"
+          description: "Over 5% of viewer playback initiation attempts are failing or timing out on {{ $labels.stream_id }}."
+
+      # 3. Viewer Rebuffering Ratio exceeds acceptable threshold (> 5%)
+      - alert: QoEHighRebufferingRatio
+        expr: qoe_rebuffering_ratio > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Severe rebuffering ratio (> 5%) for stream {{ $labels.stream_id }}"
+          description: "Viewers on stream {{ $labels.stream_id }} are spending more than 5% of playback time stalled/buffering."
+
+      # 4. Buffering Frequency / Stalls spike
+      - alert: QoEFrequentBufferingStalls
+        expr: sum(rate(qoe_buffering_events_total[5m])) by (stream_id) > 0.2
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Frequent playback buffer stalls on stream {{ $labels.stream_id }}"
+          description: "Viewers are encountering more than 12 buffer stall events per minute on stream {{ $labels.stream_id }}."
+
+      # 5. Elevated Fatal Client Errors
+      - alert: QoEElevatedFatalErrors
+        expr: sum(rate(qoe_playback_errors_total{fatal="true"}[5m])) by (stream_id) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Fatal playback errors detected on stream {{ $labels.stream_id }}"
+          description: "Fatal client media/network errors are terminating viewer playback sessions on stream {{ $labels.stream_id }}."
+
+      # 6. High Viewer Abandonment Rate
+      - alert: QoEHighAbandonmentRate
+        expr: >
+          (
+            sum(rate(qoe_session_ends_total{reason="abandoned"}[5m])) by (stream_id)
+            /
+            sum(rate(qoe_session_ends_total[5m])) by (stream_id)
+          ) * 100 > 40.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High viewer abandonment rate (> 40%) on stream {{ $labels.stream_id }}"
+          description: "More than 40% of viewer sessions are abandoning playback prematurely on stream {{ $labels.stream_id }}."
+
+  - name: server_infrastructure_alerts
+    interval: 10s
+    rules:
+
+      # 7. Server DOWN Alert
+      - alert: ServerDown
+        expr: up{job="ott-servers"} == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Server instance {{ $labels.server_name }} (Port {{ $labels.instance_port }}) is DOWN"
+          description: "Prometheus cannot scrape {{ $labels.server_name }} at {{ $labels.instance }}. Server process is unreachable or terminated."
+
+      # 8. High RAM Utilization Alert (> 85%)
+      - alert: HighRAMUtilization
+        expr: server_memory_utilization_percent > 85.0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High RAM utilization on {{ $labels.server_name }}"
+          description: "RAM utilization on {{ $labels.server_name }} (Port {{ $labels.port }}) is {{ $value }}%, exceeding 85% threshold."
+
+      # 9. High Disk Utilization Alert (> 90%)
+      - alert: HighDiskUtilization
+        expr: server_disk_utilization_percent > 90.0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Disk utilization on {{ $labels.server_name }}"
+          description: "Disk utilization on {{ $labels.server_name }} (Port {{ $labels.port }}) is {{ $value }}%, exceeding 90% threshold."
