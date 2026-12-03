@@ -1,6 +1,6 @@
-# Viewer-Centric Playback QoE Analytics Platform
+# Viewer-Centric Playback Observability
 
-A production-grade OTT video playback Quality of Experience (QoE) observability platform built with **React**, **hls.js**, **FastAPI**, **Prometheus**, and **Grafana**, packaged with **Docker Compose**.
+OTT video playback Quality of Experience (QoE) observability platform built with **React**, **hls.js**, **FastAPI**, **Prometheus**, and **Grafana**, packaged with **Docker Compose**.
 
 Designed from the viewer's perspective: captures real playback telemetry from the browser video player (startup time, buffer stalls, rendition switches, errors, and session completion) rather than synthetic server-side health probes.
 
@@ -177,20 +177,16 @@ Seven dedicated dashboards are provisioned in Grafana (`http://localhost:3000`):
 
 ### Prerequisites
 - Docker & Docker Compose (`docker-compose`)
-- Python 3.12+ (for local testing)
+- Python 3.12+ 
 
-### 1. Run Unit Tests
-```bash
-python -m pytest -v
-```
 
-### 2. Launch with Docker Compose
+### 1. Launch with Docker Compose
 ```bash
 docker-compose build
 docker-compose up -d
 ```
 
-### 3. Access Services & Multi-Server Endpoints
+### 2. Access Services & Multi-Server Endpoints
 - **Server 1 (Primary - Port 8000)**:
   - Interactive Player: [http://localhost:8000/player](http://localhost:8000/player)
   - Health & Metrics: [http://localhost:8000/health](http://localhost:8000/health) | [http://localhost:8000/metrics](http://localhost:8000/metrics)
@@ -202,7 +198,7 @@ docker-compose up -d
 - **Grafana UI**: [http://localhost:3000](http://localhost:3000) (Credentials: `admin` / `admin123`)
   - **Multi-Server Health Dashboard**: [http://localhost:3000/d/multi-server-health](http://localhost:3000/d/multi-server-health)
 
-### 4. Testing Server UP / DOWN Status in Real-Time
+### 3. Testing Server UP / DOWN Status in Real-Time
 To see Grafana dynamically reflect a server going DOWN and coming back UP:
 
 ```bash
