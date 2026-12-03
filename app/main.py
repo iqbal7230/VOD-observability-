@@ -45,8 +45,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(
-    title="OTT Playback QoE Analytics Platform",
-    description="Viewer-Centric Playback QoE Analytics backed by hls.js, FastAPI, Prometheus, and Grafana",
     version="2.0.0",
     lifespan=lifespan,
 )
